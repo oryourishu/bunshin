@@ -55,6 +55,7 @@ private fun Bunshin(ctx: Context) {
     var chosen by remember { mutableStateOf<Deck?>(null) }
     var reveal by remember { mutableStateOf(List(3) { BattleCard(0, 0, 0, 3) }) }
     var used by remember { mutableStateOf(listOf<BattleCard>()) }
+    var usedReveal by remember { mutableStateOf(setOf<Int>()) }
     var a by remember { mutableIntStateOf(0) }
     var d by remember { mutableIntStateOf(0) }
     var s by remember { mutableIntStateOf(0) }
@@ -120,7 +121,7 @@ private fun Bunshin(ctx: Context) {
                         decks.forEach { deck ->
                             Tile(deck.name, "12枚登録済み") {
                                 chosen = deck; reveal = List(3) { BattleCard(0, 0, 0, 3) }
-                                used = emptyList(); step = 0; page = "reveal"
+                                used = emptyList(); usedReveal = emptySet(); step = 0; page = "reveal"
                             }
                             Spacer(Modifier.height(8.dp))
                         }
@@ -157,12 +158,15 @@ private fun Bunshin(ctx: Context) {
                             Metric("使用済み", spent.toString(), Modifier.weight(1f))
                         }
                         Spacer(Modifier.height(8.dp))
-                        Metric("初期公開3枚の合計", revealTotal.toString(), Modifier.fillMaxWidth())
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Metric("初期公開3枚の合計", revealTotal.toString(), Modifier.weight(1f))
+                            Metric("公開3枚以外の予算", (155 - revealTotal).toString(), Modifier.weight(1f))
+                        }
                         Text("公開カード（タップで使用登録）", color = gold, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 8.dp))
                         reveal.forEachIndexed { i, c ->
-                            Tile("公開 " + (i + 1) + " ・ " + c.type,
+                            Tile("公開 " + (i + 1) + " ・ " + c.type + if (usedReveal.contains(i)) " ・ 使用済み" else "",
                                 "ATK " + c.atk + " / DEF " + c.def + " / SPD " + c.spd + " / +" + c.growth + " ・ Cost " + c.cost) {
-                                if (!used.contains(c)) used = used + c
+                                if (!usedReveal.contains(i)) { used = used + c; usedReveal = usedReveal + i }
                             }
                             Spacer(Modifier.height(5.dp))
                         }
