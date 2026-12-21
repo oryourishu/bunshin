@@ -75,9 +75,9 @@ class FloatingWindowService : Service() {
     }
 
     private val gold = 0xFFFFC857.toInt()
-    private val panel = 0xF21C2230.toInt()
-    private val panelLight = 0xFF2A3348.toInt()
-    private val muted = 0xFF9BA6B8.toInt()
+    private val panel = 0xF51A2130.toInt()
+    private val panelLight = 0xFF2E3A52.toInt()
+    private val muted = 0xFFC3CCDD.toInt()
 
     private fun dp(v: Int): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
@@ -103,10 +103,10 @@ class FloatingWindowService : Service() {
                 cornerRadius = dp(16).toFloat()
                 setStroke(dp(1), 0xFF3A4358.toInt())
             }
-            setPadding(dp(10), dp(8), dp(10), dp(10))
+            setPadding(dp(12), dp(10), dp(12), dp(12))
         }
         val lp = WindowManager.LayoutParams(
-            dp(322),
+            dp(340),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             // フォーカスを奪わないので、ゲーム側の操作・キーボードに干渉しない
@@ -133,7 +133,7 @@ class FloatingWindowService : Service() {
 
     private fun button(
         label: String, bg: Int = panelLight, color: Int = Color.WHITE,
-        heightDp: Int = 40, textSizeSp: Float = 13f, alignStart: Boolean = false,
+        heightDp: Int = 44, textSizeSp: Float = 14f, alignStart: Boolean = false,
         onClick: () -> Unit
     ): Button =
         Button(this).apply {
@@ -177,7 +177,7 @@ class FloatingWindowService : Service() {
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val title = text(
             if (expanded) "BUNSHIN" else "残り ${state.remaining} ・ 公開外 ${state.unseenBudget}",
-            14f, gold, bold = true
+            16f, gold, bold = true
         ).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setPadding(dp(2), dp(4), dp(2), dp(4))
@@ -196,13 +196,13 @@ class FloatingWindowService : Service() {
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(460)
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(520)
             )
             addView(body)
         }
         box.addView(scroll)
 
-        status?.let { body.addView(text(it, 12f, gold)) }
+        status?.let { body.addView(text(it, 14f, gold)) }
 
         if (!state.active) {
             if (state.deckName.isEmpty()) {
@@ -237,8 +237,8 @@ class FloatingWindowService : Service() {
                         0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
                     ).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
                 }
-                cell.addView(text(label, 11f, muted))
-                cell.addView(text(value.toString(), 28f, gold, bold = true))
+                cell.addView(text(label, 13f, muted))
+                cell.addView(text(value.toString(), 34f, gold, bold = true))
                 metrics.addView(cell)
             }
         body.addView(metrics)
@@ -247,7 +247,7 @@ class FloatingWindowService : Service() {
                 "使用 ${state.used.size}枚　攻 ${state.typeCount("攻撃")} / 防 ${state.typeCount("防御")} / " +
                     "速 ${state.typeCount("スピード")} / バ ${state.typeCount("バランス")}　" +
                     "自分 残り${state.ownCards.size - state.ownUsed.size}枚",
-                12f, muted
+                14f, muted
             )
         )
 
@@ -262,7 +262,7 @@ class FloatingWindowService : Service() {
                     "公開${i + 1} ${card.label()}" + if (usedAlready) " ・ 使用済み" else "",
                     bg = if (usedAlready) 0xFF23262E.toInt() else typeBg(card.type),
                     color = if (usedAlready) muted else Color.WHITE,
-                    heightDp = 44, alignStart = true
+                    heightDp = 50, textSizeSp = 15f, alignStart = true
                 ) {
                     BattleStore.updateBattle(this) { s ->
                         if (i in s.usedReveal) {
@@ -285,11 +285,11 @@ class FloatingWindowService : Service() {
             body.addView(text("相手の使用済み ${state.used.size}枚", 12f, gold, bold = true).apply {
                 setPadding(0, dp(8), 0, dp(2))
             })
-            state.used.asReversed().forEach { entry ->
+            state.used.asReversed().take(6).forEach { entry ->
                 body.addView(
                     text(
                         (if (entry.revealIndex >= 0) "公開${entry.revealIndex + 1} " else "") + entry.card.label(),
-                        12f, muted
+                        14f, muted
                     )
                 )
             }
@@ -324,7 +324,7 @@ class FloatingWindowService : Service() {
                         name + if (usedAlready) " ✓" else "",
                         bg = if (usedAlready) 0xFF23262E.toInt() else panelLight,
                         color = if (usedAlready) muted else Color.WHITE,
-                        heightDp = 42, alignStart = true
+                        heightDp = 46, textSizeSp = 14f, alignStart = true
                     ) {
                         BattleStore.updateBattle(this) { s ->
                             s.copy(ownUsed = if (i in s.ownUsed) s.ownUsed - i else s.ownUsed + i)
@@ -347,7 +347,7 @@ class FloatingWindowService : Service() {
         panelView.addView(row(*labels.mapIndexed { i, label ->
             button("$label ${values[i]}", bg = if (target == i) gold else panelLight,
                 color = if (target == i) Color.BLACK else Color.WHITE,
-                heightDp = 52, textSizeSp = 16f) {
+                heightDp = 56, textSizeSp = 18f) {
                 target = i
                 render()
             }
@@ -383,12 +383,12 @@ class FloatingWindowService : Service() {
 
         listOf(listOf(1, 2, 3), listOf(4, 5, 6), listOf(7, 8, 9)).forEach { nums ->
             panelView.addView(row(*nums.map { n ->
-                button(n.toString(), heightDp = 50, textSizeSp = 18f) { pressDigit(n) }
+                button(n.toString(), heightDp = 54, textSizeSp = 20f) { pressDigit(n) }
             }.toTypedArray()))
         }
         panelView.addView(row(
-            button("⌫", heightDp = 50, textSizeSp = 18f) { pressDelete() },
-            button("0", heightDp = 50, textSizeSp = 18f) { pressDigit(0) },
+            button("⌫", heightDp = 54, textSizeSp = 20f) { pressDelete() },
+            button("0", heightDp = 54, textSizeSp = 20f) { pressDigit(0) },
             button("クリア") {
                 atk = 0; def = 0; spd = 0; growth = 3; target = 0
                 render()
@@ -432,7 +432,7 @@ class FloatingWindowService : Service() {
     private fun captureButton(label: String): Button =
         button(
             if (mediaProjection == null) "$label（先に許可）" else label,
-            bg = gold, color = Color.BLACK, heightDp = 52, textSizeSp = 15f
+            bg = gold, color = Color.BLACK, heightDp = 58, textSizeSp = 17f
         ) {
             if (mediaProjection == null) {
                 status = "画面共有を許可したら、もう一度このボタンを押してください"
@@ -457,7 +457,7 @@ class FloatingWindowService : Service() {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(6), 0, dp(6))
         }
-        panelView.addView(text("読み取り結果", 12f, gold, bold = true))
+        panelView.addView(text("読み取り結果", 15f, gold, bold = true))
         pendingCards.forEachIndexed { i, card ->
             val match = state.reveal.indices.firstOrNull { idx ->
                 idx !in state.usedReveal && state.reveal[idx] == card
@@ -466,7 +466,7 @@ class FloatingWindowService : Service() {
                 text(
                     "${i + 1}. ${card.label()}" +
                         if (match != null) "（公開${match + 1}と一致）" else "",
-                    13f
+                    16f
                 )
             )
         }

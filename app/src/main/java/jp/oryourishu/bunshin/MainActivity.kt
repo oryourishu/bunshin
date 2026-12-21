@@ -28,10 +28,10 @@ import androidx.lifecycle.LifecycleEventObserver
 
 // タイプ色はゲーム側のカード色に寄せる：攻撃=赤 / 防御=青 / スピード=黄 / バランス=紫
 private val bg = Color(0xFF0E1116)
-private val panel = Color(0xFF171C26)
-private val panelLight = Color(0xFF222A3A)
+private val panel = Color(0xFF1A2130)
+private val panelLight = Color(0xFF2A3448)
 private val gold = Color(0xFFFFC857)
-private val muted = Color(0xFF9BA6B8)
+private val muted = Color(0xFFC3CCDD)
 private val atkColor = Color(0xFFFF6B81)
 private val defColor = Color(0xFF4CC3FF)
 private val spdColor = Color(0xFFFFC857)
@@ -135,13 +135,13 @@ private fun Bunshin(ctx: Context) {
         )
     ) {
         Surface(Modifier.fillMaxSize(), color = bg) {
-            Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp)) {
                 when (page) {
                     "home" -> {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("BUNSHIN", color = gold, fontWeight = FontWeight.Black, fontSize = 22.sp)
+                            Text("BUNSHIN", color = gold, fontWeight = FontWeight.Black, fontSize = 26.sp)
                             Spacer(Modifier.weight(1f))
-                            Text("コスト管理ツール", color = muted, fontSize = 12.sp)
+                            Text("コスト管理ツール", color = muted, fontSize = 14.sp)
                         }
                         Spacer(Modifier.height(16.dp))
                         if (battle.active) {
@@ -152,31 +152,31 @@ private fun Bunshin(ctx: Context) {
                                     .clickable { page = "battle" }
                                     .padding(16.dp)
                             ) {
-                                Text("対戦中：${battle.deckName}", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                                Text("対戦中：${battle.deckName}", fontWeight = FontWeight.Bold, fontSize = 19.sp)
                                 Text(
                                     "相手の残り ${battle.remaining} ・ 公開3枚以外 ${battle.unseenBudget} ・ 使用 ${battle.used.size}枚",
-                                    color = muted, fontSize = 13.sp
+                                    color = muted, fontSize = 15.sp
                                 )
-                                Text("タップで対戦画面へ", color = gold, fontSize = 12.sp)
+                                Text("タップで対戦画面へ", color = gold, fontSize = 14.sp)
                             }
                             Spacer(Modifier.height(12.dp))
                         }
                         Button(
                             onClick = { page = "choose" },
-                            modifier = Modifier.fillMaxWidth().height(64.dp),
+                            modifier = Modifier.fillMaxWidth().height(72.dp),
                             shape = RoundedCornerShape(16.dp)
-                        ) { Text("対戦開始", fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+                        ) { Text("対戦開始", fontSize = 22.sp, fontWeight = FontWeight.Bold) }
                         Spacer(Modifier.height(10.dp))
                         OutlinedButton(
                             onClick = {
                                 deckName = ""; names = List(12) { "" }; editingIndex = -1
                                 bulkText = ""; bulkOpen = false; page = "register"
                             },
-                            modifier = Modifier.fillMaxWidth().height(52.dp),
+                            modifier = Modifier.fillMaxWidth().height(58.dp),
                             shape = RoundedCornerShape(16.dp)
-                        ) { Text("デッキ登録", fontSize = 16.sp) }
+                        ) { Text("デッキ登録", fontSize = 18.sp) }
                         Spacer(Modifier.height(20.dp))
-                        Text("登録デッキ（${decks.size}）　タップでそのまま対戦開始", color = muted, fontSize = 12.sp)
+                        Text("登録デッキ（${decks.size}）　タップでそのまま対戦開始", color = muted, fontSize = 14.sp)
                         Spacer(Modifier.height(6.dp))
                         if (decks.isEmpty()) {
                             Text("まだデッキがありません。まずデッキ登録から12枚入れてください。", color = muted)
@@ -191,7 +191,7 @@ private fun Bunshin(ctx: Context) {
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            deck.name, fontWeight = FontWeight.Bold, fontSize = 16.sp,
+                                            deck.name, fontWeight = FontWeight.Bold, fontSize = 18.sp,
                                             modifier = Modifier.weight(1f),
                                             maxLines = 1, overflow = TextOverflow.Ellipsis
                                         )
@@ -208,7 +208,7 @@ private fun Bunshin(ctx: Context) {
                                         }) { Text("削除", color = muted) }
                                     }
                                     Text(
-                                        deck.cards.joinToString(" / "), color = muted, fontSize = 12.sp,
+                                        deck.cards.joinToString(" / "), color = muted, fontSize = 14.sp, lineHeight = 19.sp,
                                         maxLines = 2, overflow = TextOverflow.Ellipsis
                                     )
                                 }
@@ -292,7 +292,7 @@ private fun Bunshin(ctx: Context) {
                                 ) {
                                     Text(deck.name, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                                     Text(
-                                        deck.cards.joinToString(" / "), color = muted, fontSize = 12.sp,
+                                        deck.cards.joinToString(" / "), color = muted, fontSize = 14.sp, lineHeight = 19.sp,
                                         maxLines = 2, overflow = TextOverflow.Ellipsis
                                     )
                                 }
@@ -408,7 +408,7 @@ private fun Bunshin(ctx: Context) {
                             TypeChip("バランス", battle.typeCount("バランス"), Modifier.weight(1f))
                         }
                         Spacer(Modifier.height(10.dp))
-                        Text("公開カード（タップで使用／再タップで取消）", color = muted, fontSize = 12.sp)
+                        Text("公開カード（タップで使用／再タップで取消）", color = muted, fontSize = 14.sp)
                         battle.reveal.forEachIndexed { i, c ->
                             val usedAlready = i in battle.usedReveal
                             Row(
@@ -423,7 +423,7 @@ private fun Bunshin(ctx: Context) {
                                             }
                                         }
                                     }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    .padding(horizontal = 14.dp, vertical = 13.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Box(
@@ -435,7 +435,7 @@ private fun Bunshin(ctx: Context) {
                                     Text(
                                         "公開${i + 1}　${c.type}　${c.atk}/${c.def}/${c.spd} +${c.growth}",
                                         color = if (usedAlready) muted else Color.White,
-                                        fontWeight = FontWeight.Bold, fontSize = 15.sp
+                                        fontWeight = FontWeight.Bold, fontSize = 17.sp
                                     )
                                 }
                                 Text(
@@ -476,7 +476,7 @@ private fun Bunshin(ctx: Context) {
                                         Text(
                                             (if (entry.revealIndex >= 0) "公開${entry.revealIndex + 1} " else "") +
                                                 "${entry.card.type} ${entry.card.atk}/${entry.card.def}/${entry.card.spd} +${entry.card.growth}",
-                                            modifier = Modifier.weight(1f), fontSize = 14.sp
+                                            modifier = Modifier.weight(1f), fontSize = 16.sp
                                         )
                                         Text("Cost ${entry.card.cost}", color = gold, fontWeight = FontWeight.Bold)
                                     }
@@ -504,7 +504,7 @@ private fun Bunshin(ctx: Context) {
                                                 Text(
                                                     name + if (usedAlready) " ✓" else "",
                                                     color = if (usedAlready) muted else Color.White,
-                                                    fontSize = 13.sp, maxLines = 1,
+                                                    fontSize = 15.sp, maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                             }
@@ -620,9 +620,9 @@ private fun StatInput(
                         .padding(vertical = 10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text(label, color = color, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(label, color = color, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        values[i].toString(), fontSize = 30.sp, fontWeight = FontWeight.Black,
+                        values[i].toString(), fontSize = 34.sp, fontWeight = FontWeight.Black,
                         color = if (selected) Color.White else muted
                     )
                 }
@@ -681,26 +681,26 @@ private fun Pad(number: (Int) -> Unit, delete: () -> Unit) {
 @Composable
 private fun PadKey(label: String, modifier: Modifier, onClick: () -> Unit) {
     Box(
-        modifier.height(54.dp)
+        modifier.height(58.dp)
             .background(panelLight, RoundedCornerShape(12.dp))
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Text(label, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(label, fontSize = 22.sp, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
 private fun SegmentButton(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Box(
-        modifier.height(40.dp)
+        modifier.height(46.dp)
             .background(if (selected) gold else panelLight, RoundedCornerShape(10.dp))
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Text(
             label, color = if (selected) Color.Black else Color.White,
-            fontWeight = FontWeight.Bold, fontSize = 14.sp,
+            fontWeight = FontWeight.Bold, fontSize = 15.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis
         )
     }
@@ -713,7 +713,7 @@ private fun Top(title: String, back: () -> Unit) {
             "‹", color = gold, fontSize = 30.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.clickable { back() }.padding(end = 14.dp)
         )
-        Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text(title, fontSize = 24.sp, fontWeight = FontWeight.Bold)
     }
     Spacer(Modifier.height(12.dp))
 }
@@ -724,8 +724,8 @@ private fun BigMetric(label: String, value: Int, color: Color, modifier: Modifie
         modifier.background(panel, RoundedCornerShape(14.dp)).padding(14.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(label, color = muted, fontSize = 12.sp)
-        Text(value.toString(), color = color, fontSize = 36.sp, fontWeight = FontWeight.Black)
+        Text(label, color = muted, fontSize = 14.sp)
+        Text(value.toString(), color = color, fontSize = 42.sp, fontWeight = FontWeight.Black)
     }
 }
 
@@ -735,7 +735,7 @@ private fun TypeChip(type: String, count: Int, modifier: Modifier) {
         modifier.background(panel, RoundedCornerShape(10.dp)).padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(type, color = typeColor(type), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        Text(count.toString(), fontSize = 18.sp, fontWeight = FontWeight.Black)
+        Text(type, color = typeColor(type), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(count.toString(), fontSize = 22.sp, fontWeight = FontWeight.Black)
     }
 }
