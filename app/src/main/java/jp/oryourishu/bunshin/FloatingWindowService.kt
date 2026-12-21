@@ -68,20 +68,24 @@ class FloatingWindowService : Service() {
             x = 18
             y = 120
         }
+        var downX = 0f
+        var downY = 0f
+        var startX = 0
+        var startY = 0
         box.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    box.setTag(R.id.overlay_drag_x, event.rawX)
-                    box.setTag(R.id.overlay_drag_y, event.rawY)
-                    box.setTag(R.id.overlay_start_x, lp.x)
-                    box.setTag(R.id.overlay_start_y, lp.y)
+                    downX = event.rawX
+                    downY = event.rawY
+                    startX = lp.x
+                    startY = lp.y
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val dx = event.rawX - (box.getTag(R.id.overlay_drag_x) as Float)
-                    val dy = event.rawY - (box.getTag(R.id.overlay_drag_y) as Float)
-                    lp.x = (box.getTag(R.id.overlay_start_x) as Int) - dx.toInt()
-                    lp.y = (box.getTag(R.id.overlay_start_y) as Int) + dy.toInt()
+                    val dx = event.rawX - downX
+                    val dy = event.rawY - downY
+                    lp.x = startX - dx.toInt()
+                    lp.y = startY + dy.toInt()
                     windowManager?.updateViewLayout(box, lp)
                     true
                 }
