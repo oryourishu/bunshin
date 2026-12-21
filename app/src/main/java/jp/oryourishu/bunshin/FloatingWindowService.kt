@@ -1,7 +1,21 @@
 package jp.oryourishu.bunshin
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.Service
+import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -16,6 +30,9 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
 
 /**
  * 他のアプリの上に浮く小窓。表示だけでなく入力もここで完結する。
@@ -39,6 +56,18 @@ class FloatingWindowService : Service() {
     private var growth = 3
     private var target = 0 // 0=攻撃 1=防御 2=スピード
 
+    // 画面読み取り
+    private var mediaProjection: MediaProjection? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var imageReader: ImageReader? = null
+    private var screenWidth = 0
+    private var screenHeight = 0
+    private var status: String? = null
+    private var pendingCards: List<BattleCard> = emptyList()
+    private val recognizer by lazy {
+        TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build())
+    }
+
     private val gold = 0xFFFFC857.toInt()
     private val panel = 0xF21C2230.toInt()
     private val panelLight = 0xFF2A3348.toInt()
@@ -49,6 +78,12 @@ class FloatingWindowService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (root == null) show()
+        if (intent?.action == ACTION_START_CAPTURE) {
+            val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
+            @Suppress("DEPRECATION")
+            val data = intent.getParcelableExtra<Intent>(EXTRA_RESULT_DATA)
+            if (data != null) startCapture(resultCode, data)
+        }
         render()
         return START_NOT_STICKY
     }
@@ -148,11 +183,25 @@ class FloatingWindowService : Service() {
         }
         box.addView(scroll)
 
+        status?.let { body.addView(text(it, 12f, gold)) }
+
         if (!state.active) {
-            body.addView(text("対戦が開始されていません。本体でデッキ選択→公開3枚登録をしてください。", 13f, muted))
-            body.addView(button("アプリを開く") { openApp() })
+            if (state.deckName.isEmpty()) {
+                body.addView(text("対戦が開始されていません。本体でデッキ選択→公開3枚登録をしてください。", 13f, muted))
+                body.addView(button("アプリを開く") { openApp() })
+                return
+            }
+            // デッキ選択済み・公開3枚待ち：公開画面を読み取って対戦開始できる
+            body.addView(text("デッキ：${state.deckName}", 13f))
+            body.addView(text("相手の公開3枚が出ている画面で読み取ってください", 12f, muted))
+            body.addView(captureButton("画面から公開3枚を読み取る"))
+            pendingPanel(state)?.let { body.addView(it) }
+            body.addView(button("手入力する（アプリを開く）") { openApp() })
             return
         }
+
+        body.addView(captureButton("画面から相手カードを読み取る"))
+        pendingPanel(state)?.let { body.addView(it) }
 
         body.addView(text(state.summary(), 13f))
         body.addView(text("自分のデッキ：${state.deckName}（残り ${state.ownCards.size - state.ownUsed.size}枚）", 12f, muted))
@@ -333,6 +382,210 @@ class FloatingWindowService : Service() {
         render()
     }
 
+
+    private fun captureButton(label: String): Button =
+        button(
+            if (mediaProjection == null) "$label（先に許可）" else label,
+            bg = gold, color = Color.BLACK
+        ) {
+            if (mediaProjection == null) {
+                status = "画面共有を許可したら、もう一度このボタンを押してください"
+                render()
+                startActivity(
+                    Intent(this, CapturePermissionActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            } else {
+                captureAndRecognize()
+            }
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, dp(4), 0, dp(4)) }
+        }
+
+    /** 読み取り結果の確認パネル。勝手に登録せず、必ず確認してから入れる。 */
+    private fun pendingPanel(state: BattleState): LinearLayout? {
+        if (pendingCards.isEmpty()) return null
+        val panelView = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(6), 0, dp(6))
+        }
+        panelView.addView(text("読み取り結果", 12f, gold, bold = true))
+        pendingCards.forEachIndexed { i, card ->
+            val match = state.reveal.indices.firstOrNull { idx ->
+                idx !in state.usedReveal && state.reveal[idx] == card
+            }
+            panelView.addView(
+                text(
+                    "${i + 1}. ${card.label()}" +
+                        if (match != null) "（公開${match + 1}と一致）" else "",
+                    13f
+                )
+            )
+        }
+        if (!state.active && pendingCards.size != 3) {
+            panelView.addView(text("3枚読めていません。公開画面でもう一度読み取るか、手入力してください", 12f, muted))
+        }
+        if (state.active && state.used.lastOrNull()?.card == pendingCards.firstOrNull()) {
+            panelView.addView(text("直前に登録したカードと同じです。二重登録に注意", 12f, muted))
+        }
+        panelView.addView(row(
+            button("この内容で登録", bg = gold, color = Color.BLACK) {
+                val cards = pendingCards
+                BattleStore.updateBattle(this) { s ->
+                    if (!s.active) {
+                        s.copy(reveal = cards, used = emptyList(), ownUsed = emptySet(), active = true)
+                    } else {
+                        val card = cards.first()
+                        val match = s.reveal.indices.firstOrNull { idx ->
+                            idx !in s.usedReveal && s.reveal[idx] == card
+                        }
+                        s.copy(used = s.used + UsedEntry(card, match ?: -1))
+                    }
+                }
+                pendingCards = emptyList()
+                status = "登録しました"
+                render()
+            },
+            button("やり直し") {
+                pendingCards = emptyList()
+                status = null
+                render()
+            }
+        ))
+        return panelView
+    }
+
+    private fun startCapture(resultCode: Int, data: Intent) {
+        val metrics = resources.displayMetrics
+        screenWidth = metrics.widthPixels
+        screenHeight = metrics.heightPixels
+
+        val channel = NotificationChannel(
+            "bunshin_capture", "画面読み取り", NotificationManager.IMPORTANCE_LOW
+        )
+        (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+            .createNotificationChannel(channel)
+        val notification: Notification = Notification.Builder(this, "bunshin_capture")
+            .setContentTitle("Bunshin 画面読み取り待機中")
+            .setContentText("小窓のボタンで相手カードを読み取れます")
+            .setSmallIcon(android.R.drawable.ic_menu_camera)
+            .build()
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        } else {
+            startForeground(1, notification)
+        }
+
+        val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        val projection = manager.getMediaProjection(resultCode, data)
+        projection.registerCallback(object : MediaProjection.Callback() {
+            override fun onStop() {
+                mediaProjection = null
+                virtualDisplay?.release()
+                virtualDisplay = null
+                status = "画面共有が終了しました。読み取るには再許可が必要です"
+                Handler(Looper.getMainLooper()).post { render() }
+            }
+        }, Handler(Looper.getMainLooper()))
+        mediaProjection = projection
+
+        val reader = ImageReader.newInstance(
+            screenWidth, screenHeight, android.graphics.PixelFormat.RGBA_8888, 2
+        )
+        imageReader = reader
+        virtualDisplay = projection.createVirtualDisplay(
+            "bunshin-capture", screenWidth, screenHeight, metrics.densityDpi,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.surface, null, null
+        )
+        status = "読み取り準備OK。ゲーム画面で読み取りボタンを押してください"
+    }
+
+    private fun captureAndRecognize() {
+        val reader = imageReader ?: return
+        // 小窓自体が写り込まないよう一瞬隠してから撮る
+        root?.visibility = View.INVISIBLE
+        status = "読み取り中…"
+        Handler(Looper.getMainLooper()).postDelayed({ grabFrame(reader, 0) }, 350)
+    }
+
+    private fun grabFrame(reader: ImageReader, attempt: Int) {
+        val image = reader.acquireLatestImage()
+        if (image == null) {
+            if (attempt < 5) {
+                Handler(Looper.getMainLooper()).postDelayed({ grabFrame(reader, attempt + 1) }, 200)
+            } else {
+                root?.visibility = View.VISIBLE
+                status = "画面を取得できませんでした。もう一度押してください"
+                render()
+            }
+            return
+        }
+        val bitmap = try {
+            val plane = image.planes[0]
+            val buffer = plane.buffer
+            val rowPadding = plane.rowStride - plane.pixelStride * screenWidth
+            val paddedWidth = screenWidth + rowPadding / plane.pixelStride
+            val padded = Bitmap.createBitmap(paddedWidth, screenHeight, Bitmap.Config.ARGB_8888)
+            padded.copyPixelsFromBuffer(buffer)
+            Bitmap.createBitmap(padded, 0, 0, screenWidth, screenHeight)
+        } finally {
+            image.close()
+        }
+        root?.visibility = View.VISIBLE
+        recognize(bitmap)
+    }
+
+    private fun recognize(bitmap: Bitmap) {
+        val state = BattleStore.readBattle(this)
+        // 相手カードのある範囲だけ切り取って2倍に拡大すると小さい数字が読みやすい
+        val cropLeft: Int
+        val cropTop: Int
+        val cropWidth: Int
+        val cropHeight: Int
+        if (state.active) {
+            cropLeft = (screenWidth * 0.46).toInt()
+            cropTop = (screenHeight * 0.18).toInt()
+            cropWidth = screenWidth - cropLeft
+            cropHeight = (screenHeight * 0.36).toInt()
+        } else {
+            cropLeft = 0
+            cropTop = (screenHeight * 0.38).toInt()
+            cropWidth = screenWidth
+            cropHeight = (screenHeight * 0.29).toInt()
+        }
+        val cropped = Bitmap.createBitmap(bitmap, cropLeft, cropTop, cropWidth, cropHeight)
+        val scaled = Bitmap.createScaledBitmap(cropped, cropWidth * 2, cropHeight * 2, true)
+
+        recognizer.process(InputImage.fromBitmap(scaled, 0))
+            .addOnSuccessListener { result ->
+                val lines = result.textBlocks.flatMap { it.lines }.mapNotNull { line ->
+                    val box = line.boundingBox ?: return@mapNotNull null
+                    OcrLine(
+                        line.text,
+                        cropLeft + box.left / 2, cropTop + box.top / 2,
+                        cropLeft + box.right / 2, cropTop + box.bottom / 2
+                    )
+                }
+                pendingCards = if (state.active) {
+                    listOfNotNull(ScreenParser.parseBattle(lines, screenWidth, screenHeight))
+                } else {
+                    ScreenParser.parseReveal(lines, screenWidth, screenHeight)
+                }
+                status = if (pendingCards.isEmpty()) {
+                    "読み取れませんでした。カードが正面向きの画面でもう一度押すか、手入力してください"
+                } else {
+                    null
+                }
+                render()
+            }
+            .addOnFailureListener {
+                status = "OCRに失敗しました。手入力してください"
+                render()
+            }
+    }
+
     private fun attachDrag(handle: View) {
         var downX = 0f
         var downY = 0f
@@ -369,7 +622,17 @@ class FloatingWindowService : Service() {
     override fun onDestroy() {
         root?.let { windowManager?.removeView(it) }
         root = null
+        virtualDisplay?.release()
+        imageReader?.close()
+        mediaProjection?.stop()
+        recognizer.close()
         super.onDestroy()
+    }
+
+    companion object {
+        const val ACTION_START_CAPTURE = "jp.oryourishu.bunshin.START_CAPTURE"
+        const val EXTRA_RESULT_CODE = "resultCode"
+        const val EXTRA_RESULT_DATA = "resultData"
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

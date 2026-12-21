@@ -12,8 +12,8 @@ android {
         applicationId = "jp.oryourishu.bunshin"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
     }
 
     buildTypes {
@@ -40,5 +40,7 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    // 端末内OCR（日本語モデル同梱版）。画面キャプチャは端末外に送らない
+    implementation("com.google.mlkit:text-recognition-japanese:16.0.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

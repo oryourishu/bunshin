@@ -80,6 +80,16 @@ private fun Bunshin(ctx: Context) {
         }
     }
 
+    /** 小窓を出して画面キャプチャ許可へ進む。対戦前に許可しておくと対戦中はボタン一発。 */
+    fun startCaptureFlow() {
+        if (Settings.canDrawOverlays(ctx)) {
+            ctx.startService(Intent(ctx, FloatingWindowService::class.java))
+            ctx.startActivity(Intent(ctx, CapturePermissionActivity::class.java))
+        } else {
+            startOverlay()
+        }
+    }
+
     // 小窓側で入力した分を、本体に戻ったときに読み直す
     val lifecycle = (ctx as ComponentActivity).lifecycle
     DisposableEffect(lifecycle) {
@@ -198,6 +208,9 @@ private fun Bunshin(ctx: Context) {
                             items(decks) { deck ->
                                 Tile(deck.name, deck.cards.joinToString(" / ")) {
                                     chosen = deck
+                                    updateBattle {
+                                        BattleState(deckName = deck.name, ownCards = deck.cards)
+                                    }
                                     revealDraft = emptyList()
                                     step = 0
                                     resetInput()
@@ -214,6 +227,12 @@ private fun Bunshin(ctx: Context) {
                             color = gold, fontWeight = FontWeight.Bold
                         )
                         Text("名前ではなくステータスと育ちを入力。コストは自動計算", color = muted)
+                        Button(
+                            onClick = { startCaptureFlow() },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("画面から公開3枚を読み取る（小窓）") }
+                        Text("対戦前に押して画面共有を許可しておくと、公開画面で小窓のボタン一発で登録できる", color = muted,
+                            style = MaterialTheme.typography.bodySmall)
                         revealDraft.forEachIndexed { i, c ->
                             Text("公開${i + 1}　${c.label()}", color = muted)
                         }
@@ -337,6 +356,9 @@ private fun Bunshin(ctx: Context) {
                                 onClick = { updateBattle { s -> s.copy(used = s.used.dropLast(1)) } },
                                 modifier = Modifier.weight(1f)
                             ) { Text("1手戻す") }
+                        }
+                        OutlinedButton(onClick = { startCaptureFlow() }, modifier = Modifier.fillMaxWidth()) {
+                            Text("画面読み取りを準備する（小窓＋画面共有許可）")
                         }
                         OutlinedButton(onClick = { startOverlay() }, modifier = Modifier.fillMaxWidth()) {
                             Text(
