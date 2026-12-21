@@ -609,12 +609,12 @@ class FloatingWindowService : Service() {
         val cropped = Bitmap.createBitmap(bitmap, cropLeft, cropTop, cropWidth, cropHeight)
         saveDebugCrop(cropped)
         val scaled = Bitmap.createScaledBitmap(cropped, cropWidth * 2, cropHeight * 2, true)
-        runOcr(scaled, cropLeft, cropTop, state, attempt = 0, rawSoFar = "")
+        runOcr(scaled, cropLeft, cropTop, state, attempt = 0, rawSoFar = "", scale = 2)
     }
 
     private fun runOcr(
         image: Bitmap, cropLeft: Int, cropTop: Int,
-        state: BattleState, attempt: Int, rawSoFar: String
+        state: BattleState, attempt: Int, rawSoFar: String, scale: Int
     ) {
         recognizer.process(InputImage.fromBitmap(image, 0))
             .addOnSuccessListener { result ->
@@ -626,8 +626,8 @@ class FloatingWindowService : Service() {
                             lines.add(
                                 OcrLine(
                                     line.text,
-                                    cropLeft + box.left / 2, cropTop + box.top / 2,
-                                    cropLeft + box.right / 2, cropTop + box.bottom / 2
+                                    cropLeft + box.left / scale, cropTop + box.top / scale,
+                                    cropLeft + box.right / scale, cropTop + box.bottom / scale
                                 )
                             )
                         }
@@ -636,8 +636,8 @@ class FloatingWindowService : Service() {
                                 lines.add(
                                     OcrLine(
                                         element.text,
-                                        cropLeft + box.left / 2, cropTop + box.top / 2,
-                                        cropLeft + box.right / 2, cropTop + box.bottom / 2
+                                        cropLeft + box.left / scale, cropTop + box.top / scale,
+                                        cropLeft + box.right / scale, cropTop + box.bottom / scale
                                     )
                                 )
                             }
@@ -658,7 +658,13 @@ class FloatingWindowService : Service() {
                     render()
                 } else if (attempt == 0) {
                     // 白黒＋コントラスト強調でもう一度
-                    runOcr(enhance(image), cropLeft, cropTop, state, attempt = 1, rawSoFar = raw)
+                    runOcr(enhance(image), cropLeft, cropTop, state, 1, raw, scale)
+                } else if (attempt == 1) {
+                    // さらに拡大して三度目（公開画面の小さい数字向け）
+                    val bigger = Bitmap.createScaledBitmap(
+                        enhance(image), image.width * 3 / 2, image.height * 3 / 2, true
+                    )
+                    runOcr(bigger, cropLeft, cropTop, state, 2, raw, scale * 3 / 2)
                 } else {
                     pendingCards = cards
                     status = "読み取れませんでした。切り取り画像をギャラリーの Pictures/Bunshin に保存したので、" +

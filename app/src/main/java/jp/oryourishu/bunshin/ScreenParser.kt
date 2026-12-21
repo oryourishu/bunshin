@@ -73,6 +73,33 @@ object ScreenParser {
         return BattleCard(atk, def, spd, growth)
     }
 
+
+    /** ラベルが読めなくても、数字だけの要素を列・行の並びから拾う予備経路。 */
+    private fun numericTokens(
+        lines: List<OcrLine>, width: Int, height: Int,
+        xRange: IntRange, yRange: IntRange
+    ): List<Pair<Int, OcrLine>> {
+        return lines.mapNotNull { line ->
+            val text = normalize(line.text)
+            val m = Regex("^[^0-9]{0,2}(\\d{1,2})[^0-9]{0,2}$").matchEntire(text)
+                ?: return@mapNotNull null
+            val value = m.groupValues[1].toInt()
+            if (value > 30) return@mapNotNull null
+            if (line.centerX !in xRange || line.centerY !in yRange) return@mapNotNull null
+            value to line
+        }.distinctBy { Triple(it.first, it.second.centerX / 12, it.second.centerY / 12) }
+    }
+
+    private fun growthNear(
+        lines: List<OcrLine>, width: Int, height: Int, centerX: Double
+    ): Int {
+        return growths(lines)
+            .filter { it.line.centerY in (height * 0.40).toInt()..(height * 0.56).toInt() }
+            .filter { kotlin.math.abs(it.line.centerX - centerX) < width * 0.18 }
+            .minByOrNull { kotlin.math.abs(it.line.centerX - centerX) }
+            ?.value ?: 0
+    }
+
     /** 公開画面から相手の3枚を読む。読めた分だけ返す（3枚未満なら失敗扱いにできる）。 */
     fun parseReveal(lines: List<OcrLine>, width: Int, height: Int): List<BattleCard> {
         val inBand = stats(lines).filter { it.line.centerY in (height * 0.40).toInt()..(height * 0.67).toInt() }
@@ -91,18 +118,42 @@ object ScreenParser {
             }
         }
 
-        val growthCandidates = growths(lines).filter {
-            it.line.centerY in (height * 0.40).toInt()..(height * 0.56).toInt()
-        }
-        return clusters.mapNotNull { cluster ->
+        val byLabel = clusters.mapNotNull { cluster ->
             val centerX = cluster.map { it.line.centerX }.average()
-            // 育ちバッジはカード右上。列の中心より右で一番近いものを採用、無ければ+0
-            val growth = growthCandidates
-                .filter { kotlin.math.abs(it.line.centerX - centerX) < width * 0.17 }
-                .minByOrNull { kotlin.math.abs(it.line.centerX - centerX) }
-                ?.value ?: 0
-            cardFrom(cluster, growth)
+            cardFrom(cluster, growthNear(lines, width, height, centerX))
         }
+        if (byLabel.size == 3) return byLabel
+
+        // 予備経路：ステータス欄の数字だけを列ごとに集め、下から3行を攻撃/守備/速さとする
+        val tokens = numericTokens(
+            lines, width, height,
+            xRange = 0..width,
+            yRange = (height * 0.53).toInt()..(height * 0.66).toInt()
+        )
+        val columns = mutableListOf<MutableList<Pair<Int, OcrLine>>>()
+        tokens.sortedBy { it.second.centerX }.forEach { token ->
+            val column = columns.lastOrNull()
+            if (column == null ||
+                token.second.centerX - column.map { it.second.centerX }.average() > width * 0.16
+            ) {
+                columns.add(mutableListOf(token))
+            } else {
+                column.add(token)
+            }
+        }
+        val byNumber = columns.mapNotNull { column ->
+            val rows = column
+                .distinctBy { it.second.centerY / 14 }
+                .sortedBy { it.second.centerY }
+                .takeLast(3)
+            if (rows.size < 3) return@mapNotNull null
+            val centerX = column.map { it.second.centerX }.average() + width * 0.05
+            BattleCard(
+                rows[0].first, rows[1].first, rows[2].first,
+                growthNear(lines, width, height, centerX)
+            )
+        }
+        return if (byNumber.size > byLabel.size) byNumber else byLabel
     }
 
     /** 対戦画面から相手の出した1枚を読む。読めなければ null。 */
@@ -121,6 +172,17 @@ object ScreenParser {
             .filter { it.line.centerX > width * 0.55 && it.line.centerY < height * 0.37 }
             .maxByOrNull { it.line.centerX }
             ?.value ?: 0
-        return cardFrom(picked, growth)
+        cardFrom(picked, growth)?.let { return it }
+        val tokens = numericTokens(
+            lines, width, height,
+            xRange = (width * 0.52).toInt()..width,
+            yRange = (height * 0.38).toInt()..(height * 0.49).toInt()
+        )
+        val rows = tokens
+            .distinctBy { it.second.centerY / 14 }
+            .sortedBy { it.second.centerY }
+            .takeLast(3)
+        if (rows.size < 3) return null
+        return BattleCard(rows[0].first, rows[1].first, rows[2].first, growth)
     }
 }
