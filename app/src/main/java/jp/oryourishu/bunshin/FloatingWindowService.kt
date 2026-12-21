@@ -7,7 +7,13 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.ContentValues
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
+import android.provider.MediaStore
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
@@ -547,7 +553,12 @@ class FloatingWindowService : Service() {
         // 小窓自体が写り込まないよう一瞬隠してから撮る
         root?.visibility = View.INVISIBLE
         status = "読み取り中…"
-        Handler(Looper.getMainLooper()).postDelayed({ grabFrame(reader, 0) }, 350)
+        // 小窓が写った古いフレームを捨ててから撮る
+        while (true) {
+            val stale = reader.acquireLatestImage() ?: break
+            stale.close()
+        }
+        Handler(Looper.getMainLooper()).postDelayed({ grabFrame(reader, 0) }, 600)
     }
 
     private fun grabFrame(reader: ImageReader, attempt: Int) {
@@ -596,34 +607,111 @@ class FloatingWindowService : Service() {
             cropHeight = (screenHeight * 0.29).toInt()
         }
         val cropped = Bitmap.createBitmap(bitmap, cropLeft, cropTop, cropWidth, cropHeight)
+        saveDebugCrop(cropped)
         val scaled = Bitmap.createScaledBitmap(cropped, cropWidth * 2, cropHeight * 2, true)
+        runOcr(scaled, cropLeft, cropTop, state, attempt = 0, rawSoFar = "")
+    }
 
-        recognizer.process(InputImage.fromBitmap(scaled, 0))
+    private fun runOcr(
+        image: Bitmap, cropLeft: Int, cropTop: Int,
+        state: BattleState, attempt: Int, rawSoFar: String
+    ) {
+        recognizer.process(InputImage.fromBitmap(image, 0))
             .addOnSuccessListener { result ->
-                val lines = result.textBlocks.flatMap { it.lines }.mapNotNull { line ->
-                    val box = line.boundingBox ?: return@mapNotNull null
-                    OcrLine(
-                        line.text,
-                        cropLeft + box.left / 2, cropTop + box.top / 2,
-                        cropLeft + box.right / 2, cropTop + box.bottom / 2
-                    )
+                // 行と要素の両方を渡す（ラベルと数字が分かれて読まれることがあるため）
+                val lines = mutableListOf<OcrLine>()
+                result.textBlocks.forEach { block ->
+                    block.lines.forEach { line ->
+                        line.boundingBox?.let { box ->
+                            lines.add(
+                                OcrLine(
+                                    line.text,
+                                    cropLeft + box.left / 2, cropTop + box.top / 2,
+                                    cropLeft + box.right / 2, cropTop + box.bottom / 2
+                                )
+                            )
+                        }
+                        line.elements.forEach { element ->
+                            element.boundingBox?.let { box ->
+                                lines.add(
+                                    OcrLine(
+                                        element.text,
+                                        cropLeft + box.left / 2, cropTop + box.top / 2,
+                                        cropLeft + box.right / 2, cropTop + box.bottom / 2
+                                    )
+                                )
+                            }
+                        }
+                    }
                 }
-                pendingCards = if (state.active) {
+                val cards = if (state.active) {
                     listOfNotNull(ScreenParser.parseBattle(lines, screenWidth, screenHeight))
                 } else {
                     ScreenParser.parseReveal(lines, screenWidth, screenHeight)
                 }
-                status = if (pendingCards.isEmpty()) {
-                    "読み取れませんでした。カードが正面向きの画面でもう一度押すか、手入力してください"
+                val raw = (rawSoFar + " / " + lines.joinToString(" | ") { it.text })
+                    .take(400)
+                val enough = if (state.active) cards.isNotEmpty() else cards.size == 3
+                if (enough) {
+                    pendingCards = cards
+                    status = null
+                    render()
+                } else if (attempt == 0) {
+                    // 白黒＋コントラスト強調でもう一度
+                    runOcr(enhance(image), cropLeft, cropTop, state, attempt = 1, rawSoFar = raw)
                 } else {
-                    null
+                    pendingCards = cards
+                    status = "読み取れませんでした。切り取り画像をギャラリーの Pictures/Bunshin に保存したので、" +
+                        "それと下のOCR生テキストを送ってください。\nOCR: $raw"
+                    render()
                 }
+            }
+            .addOnFailureListener { e ->
+                status = "OCRに失敗しました（${e.message}）。手入力してください"
                 render()
             }
-            .addOnFailureListener {
-                status = "OCRに失敗しました。手入力してください"
-                render()
+    }
+
+    private fun enhance(src: Bitmap): Bitmap {
+        val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+        val matrix = ColorMatrix().apply {
+            setSaturation(0f)
+            postConcat(
+                ColorMatrix(
+                    floatArrayOf(
+                        1.6f, 0f, 0f, 0f, -60f,
+                        0f, 1.6f, 0f, 0f, -60f,
+                        0f, 0f, 1.6f, 0f, -60f,
+                        0f, 0f, 0f, 1f, 0f
+                    )
+                )
+            )
+        }
+        val paint = Paint().apply { colorFilter = ColorMatrixColorFilter(matrix) }
+        Canvas(out).drawBitmap(src, 0f, 0f, paint)
+        return out
+    }
+
+    /** 読み取りに使った切り取り画像を保存する（真っ黒・範囲ズレの切り分け用）。 */
+    private fun saveDebugCrop(bitmap: Bitmap) {
+        try {
+            val name = "bunshin_" + System.currentTimeMillis() + ".png"
+            if (Build.VERSION.SDK_INT >= 29) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Bunshin")
+                }
+                val uri = contentResolver.insert(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
+                ) ?: return
+                contentResolver.openOutputStream(uri)?.use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                }
             }
+        } catch (_: Exception) {
+            // 保存できなくても読み取り自体は続ける
+        }
     }
 
     private fun attachDrag(handle: View) {

@@ -26,7 +26,7 @@ object ScreenParser {
         .replace("　", "")
 
     private val statRegex = Regex("(攻撃|守備|防御|速さ|速度)(\\d{1,2})")
-    private val growthRegex = Regex("\\+([0-3])(?!\\d)")
+    private val growthRegex = Regex("[+tT]([0-3])(?!\\d)")
 
     private fun kindOf(label: String): Int = when (label) {
         "攻撃" -> 0
@@ -36,25 +36,30 @@ object ScreenParser {
 
     private fun stats(lines: List<OcrLine>): List<Stat> {
         val found = mutableListOf<Stat>()
+        val labels = listOf("攻撃" to 0, "守備" to 1, "防御" to 1, "速さ" to 2, "速度" to 2)
         lines.forEach { line ->
             val text = normalize(line.text)
-            statRegex.findAll(text).forEach { m ->
-                found.add(Stat(kindOf(m.groupValues[1]), m.groupValues[2].toInt(), line))
-            }
-            // ラベルと数字が別行に分かれた場合：同じ高さの右側にある数字だけの行を拾う
-            val labelOnly = listOf("攻撃", "守備", "防御", "速さ", "速度").firstOrNull { text == it }
-            if (labelOnly != null) {
-                val numLine = lines
-                    .filter { it !== line && normalize(it.text).matches(Regex("\\d{1,2}")) }
-                    .filter { kotlin.math.abs(it.centerY - line.centerY) < (line.bottom - line.top) }
-                    .filter { it.left >= line.right - 4 }
-                    .minByOrNull { it.left }
-                if (numLine != null) {
-                    found.add(Stat(kindOf(labelOnly), normalize(numLine.text).toInt(), line))
+            labels.forEach { (label, kind) ->
+                val idx = text.indexOf(label)
+                if (idx < 0) return@forEach
+                // ラベルの後ろにある最初の数字（アイコンやバー記号が混ざっても拾う）
+                val after = text.substring(idx + label.length)
+                val num = Regex("(\\d{1,2})").find(after)?.groupValues?.get(1)?.toIntOrNull()
+                if (num != null && num <= 30) {
+                    found.add(Stat(kind, num, line))
+                } else {
+                    // ラベルと数字が別要素に分かれた場合：同じ高さの右側にある数字だけの要素
+                    val numLine = lines
+                        .filter { it !== line && normalize(it.text).matches(Regex("\\d{1,2}")) }
+                        .filter { kotlin.math.abs(it.centerY - line.centerY) < (line.bottom - line.top) * 1.5 }
+                        .filter { it.left >= line.right - 8 }
+                        .minByOrNull { it.left }
+                    val v = numLine?.let { normalize(it.text).toIntOrNull() }
+                    if (v != null && v <= 30) found.add(Stat(kind, v, line))
                 }
             }
         }
-        return found
+        return found.distinctBy { Triple(it.kind, it.value, it.line.centerY / 10) }
     }
 
     private fun growths(lines: List<OcrLine>): List<Growth> = lines.flatMap { line ->
