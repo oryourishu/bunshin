@@ -1,23 +1,34 @@
 # Bunshin
 
-Android card-game battle tracker and cost calculator.
+カードゲーム対戦用のコスト計算・デッキ登録ツール（Android APK）。
 
-## Implemented
+## 機能
 
-- Register unlimited named decks with 12 card-name slots each.
-- Choose a registered deck before starting a match.
-- Enter the opponent's three revealed cards using an in-app numeric keypad.
-- Calculate card cost as attack + defense + speed - growth.
-- Select growth values 3, 0, 1, or 2 (3 is preselected).
-- Classify cards automatically as attack, defense, speed, or balanced.
-- Track revealed cards used, additional cards used, total used cost, remaining cost out of 155, card-type counts, and the remaining budget excluding the three revealed cards.
-- Show a draggable floating summary over other apps. The floating summary can reopen Bunshin and be refreshed from the battle screen.
-- Store registered decks locally on the device.
+- ホーム：対戦開始 / デッキ登録
+- デッキ登録：デッキ名＋カード名12枚だけを入力。いくつでも登録でき、編集・削除も可能
+- 対戦開始：登録デッキを1つ選び、相手の初期公開カード3枚を
+  攻撃 / 防御 / スピード / 育ち（+）で登録する
+  - 育ちは基本 +3 か +0 を選択。「その他」を展開すると +1 / +2 も選べる
+  - コスト = 攻撃 + 防御 + スピード - 育ち（自動計算）
+  - カードタイプは一番高いステータスで自動判定（攻撃 / 防御 / スピード、
+    同率が2つ以上あればバランス）
+- 対戦中：
+  - 相手が使ったカードをステータス入力で登録。初期公開3枚はタップで使用登録
+  - 相手の使用済みカード一覧、タイプ別枚数、残りコスト（上限155）、
+    初期公開3枚を除いた残り予算を表示
+  - 自分のデッキ12枚もタップで使用済みにできる
+  - 1手戻す / 公開カードの再タップで取り消し
+- フローティング小窓：他のアプリの上に浮かせて同時使用できる。
+  表示だけでなく、公開3枚のタップ・使用カード入力・取り消し・自分のデッキ管理まで
+  小窓の中で完結する。入力は自前のテンキーで行い、端末キーボードは開かない
+  （フローティング中に端末キーボードを開くと相手アプリの表示が崩れるため）。
+  ヘッダーを掴んでドラッグ移動、最小化で「残りコスト・使用枚数」だけの表示になる。
+  本体と小窓は同じ保存データを共有するので、どちらで入力しても同期する。
 
-## Build APK
+## APKの作り方
 
-GitHub Actions runs the Android debug build on pushes to `main` and pull requests. Download the `bunshin-debug-apk` artifact from the completed workflow run.
+GitHub Actions が `main` への push / PR / 手動実行でデバッグAPKをビルドする。
+完了したワークフロー実行から `bunshin-debug-apk` アーティファクトをダウンロードする。
 
-## Notes
-
-The floating window currently provides a compact live-summary surface and a shortcut back to the full app. Card registration and editing are performed in the main app.
+初回はアプリ内の「フローティング小窓の権限を許可する」から
+「他のアプリの上に表示」を許可すること。
