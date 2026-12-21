@@ -8,6 +8,7 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -19,14 +20,29 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 
-private val bg = Color(0xFF10131B)
-private val panel = Color(0xFF1C2230)
+// タイプ色はゲーム側のカード色に寄せる：攻撃=赤 / 防御=青 / スピード=黄 / バランス=紫
+private val bg = Color(0xFF0E1116)
+private val panel = Color(0xFF171C26)
+private val panelLight = Color(0xFF222A3A)
 private val gold = Color(0xFFFFC857)
 private val muted = Color(0xFF9BA6B8)
+private val atkColor = Color(0xFFFF6B81)
+private val defColor = Color(0xFF4CC3FF)
+private val spdColor = Color(0xFFFFC857)
+private val balColor = Color(0xFFB388FF)
+
+private fun typeColor(type: String): Color = when (type) {
+    "攻撃" -> atkColor
+    "防御" -> defColor
+    "スピード" -> spdColor
+    else -> balColor
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -41,23 +57,23 @@ private fun Bunshin(ctx: Context) {
     var battle by remember { mutableStateOf(BattleStore.readBattle(ctx)) }
     var page by remember { mutableStateOf("home") }
 
-    // デッキ登録フォーム
     var deckName by remember { mutableStateOf("") }
     var names by remember { mutableStateOf(List(12) { "" }) }
     var editingIndex by remember { mutableStateOf(-1) }
+    var bulkText by remember { mutableStateOf("") }
+    var bulkOpen by remember { mutableStateOf(false) }
 
-    // 対戦開始フロー
     var chosen by remember { mutableStateOf<Deck?>(null) }
     var revealDraft by remember { mutableStateOf(listOf<BattleCard>()) }
     var step by remember { mutableIntStateOf(0) }
 
-    // ステータス入力（公開3枚・使用カード共通、自前テンキー）
     var atk by remember { mutableIntStateOf(0) }
     var def by remember { mutableIntStateOf(0) }
     var spd by remember { mutableIntStateOf(0) }
     var growth by remember { mutableIntStateOf(3) }
     var target by remember { mutableIntStateOf(0) }
     var addDialog by remember { mutableStateOf(false) }
+    var battleTab by remember { mutableIntStateOf(0) } // 0=相手の使用済み 1=自分のデッキ
 
     fun resetInput() {
         atk = 0; def = 0; spd = 0; growth = 3; target = 0
@@ -90,6 +106,15 @@ private fun Bunshin(ctx: Context) {
         }
     }
 
+    fun chooseDeck(deck: Deck) {
+        chosen = deck
+        updateBattle { BattleState(deckName = deck.name, ownCards = deck.cards) }
+        revealDraft = emptyList()
+        step = 0
+        resetInput()
+        page = "reveal"
+    }
+
     // 小窓側で入力した分を、本体に戻ったときに読み直す
     val lifecycle = (ctx as ComponentActivity).lifecycle
     DisposableEffect(lifecycle) {
@@ -105,57 +130,87 @@ private fun Bunshin(ctx: Context) {
 
     MaterialTheme(
         colorScheme = darkColorScheme(
-            primary = gold, background = bg, surface = panel,
+            primary = gold, onPrimary = Color.Black, background = bg, surface = panel,
             onSurface = Color.White, onBackground = Color.White
         )
     ) {
         Surface(Modifier.fillMaxSize(), color = bg) {
-            Column(Modifier.fillMaxSize().padding(18.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "BUNSHIN", color = gold, fontWeight = FontWeight.Black,
-                        style = MaterialTheme.typography.titleLarge
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Text("CARD BATTLE TOOL", color = muted, style = MaterialTheme.typography.labelSmall)
-                }
-                Spacer(Modifier.height(20.dp))
-
+            Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
                 when (page) {
                     "home" -> {
-                        Text("ホーム", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(18.dp))
-                        Tile("対戦開始", "デッキ選択 → 相手の公開3枚登録") { page = "choose" }
-                        Spacer(Modifier.height(10.dp))
-                        Tile("デッキ登録", "デッキ名＋カード名12枚・いくつでも登録可") {
-                            deckName = ""; names = List(12) { "" }; editingIndex = -1; page = "register"
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("BUNSHIN", color = gold, fontWeight = FontWeight.Black, fontSize = 22.sp)
+                            Spacer(Modifier.weight(1f))
+                            Text("コスト管理ツール", color = muted, fontSize = 12.sp)
                         }
+                        Spacer(Modifier.height(16.dp))
                         if (battle.active) {
-                            Spacer(Modifier.height(10.dp))
-                            Tile(
-                                "対戦中：${battle.deckName}",
-                                "残り ${battle.remaining}/${BattleState.MAX_COST} ・ 使用 ${battle.used.size}枚（タップで戻る）"
-                            ) { page = "battle" }
+                            Column(
+                                Modifier.fillMaxWidth()
+                                    .background(Color(0xFF2A2113), RoundedCornerShape(16.dp))
+                                    .border(1.dp, gold, RoundedCornerShape(16.dp))
+                                    .clickable { page = "battle" }
+                                    .padding(16.dp)
+                            ) {
+                                Text("対戦中：${battle.deckName}", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                                Text(
+                                    "相手の残り ${battle.remaining} ・ 公開3枚以外 ${battle.unseenBudget} ・ 使用 ${battle.used.size}枚",
+                                    color = muted, fontSize = 13.sp
+                                )
+                                Text("タップで対戦画面へ", color = gold, fontSize = 12.sp)
+                            }
+                            Spacer(Modifier.height(12.dp))
                         }
+                        Button(
+                            onClick = { page = "choose" },
+                            modifier = Modifier.fillMaxWidth().height(64.dp),
+                            shape = RoundedCornerShape(16.dp)
+                        ) { Text("対戦開始", fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedButton(
+                            onClick = {
+                                deckName = ""; names = List(12) { "" }; editingIndex = -1
+                                bulkText = ""; bulkOpen = false; page = "register"
+                            },
+                            modifier = Modifier.fillMaxWidth().height(52.dp),
+                            shape = RoundedCornerShape(16.dp)
+                        ) { Text("デッキ登録", fontSize = 16.sp) }
                         Spacer(Modifier.height(20.dp))
-                        Text("登録デッキ  ${decks.size}", color = muted)
-                        LazyColumn(Modifier.weight(1f)) {
+                        Text("登録デッキ（${decks.size}）　タップでそのまま対戦開始", color = muted, fontSize = 12.sp)
+                        Spacer(Modifier.height(6.dp))
+                        if (decks.isEmpty()) {
+                            Text("まだデッキがありません。まずデッキ登録から12枚入れてください。", color = muted)
+                        }
+                        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(decks) { deck ->
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                                Column(
+                                    Modifier.fillMaxWidth()
+                                        .background(panel, RoundedCornerShape(14.dp))
+                                        .clickable { chooseDeck(deck) }
+                                        .padding(horizontal = 14.dp, vertical = 10.dp)
                                 ) {
-                                    Text("・${deck.name}", color = Color.White, modifier = Modifier.weight(1f))
-                                    TextButton(onClick = {
-                                        deckName = deck.name
-                                        names = deck.cards + List(12 - deck.cards.size) { "" }
-                                        editingIndex = decks.indexOf(deck)
-                                        page = "register"
-                                    }) { Text("編集") }
-                                    TextButton(onClick = {
-                                        decks = decks - deck
-                                        BattleStore.saveDecks(ctx, decks)
-                                    }) { Text("削除", color = muted) }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            deck.name, fontWeight = FontWeight.Bold, fontSize = 16.sp,
+                                            modifier = Modifier.weight(1f),
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                                        )
+                                        TextButton(onClick = {
+                                            deckName = deck.name
+                                            names = deck.cards + List(12 - deck.cards.size) { "" }
+                                            editingIndex = decks.indexOf(deck)
+                                            bulkOpen = false
+                                            page = "register"
+                                        }) { Text("編集") }
+                                        TextButton(onClick = {
+                                            decks = decks - deck
+                                            BattleStore.saveDecks(ctx, decks)
+                                        }) { Text("削除", color = muted) }
+                                    }
+                                    Text(
+                                        deck.cards.joinToString(" / "), color = muted, fontSize = 12.sp,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }
@@ -167,13 +222,37 @@ private fun Bunshin(ctx: Context) {
                             deckName, { deckName = it }, label = { Text("デッキ名") },
                             singleLine = true, modifier = Modifier.fillMaxWidth()
                         )
-                        Spacer(Modifier.height(8.dp))
-                        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Spacer(Modifier.height(6.dp))
+                        TextButton(onClick = { bulkOpen = !bulkOpen }) {
+                            Text(if (bulkOpen) "まとめて貼り付けを閉じる" else "カード名をまとめて貼り付ける")
+                        }
+                        if (bulkOpen) {
+                            OutlinedTextField(
+                                bulkText, { bulkText = it },
+                                label = { Text("1行に1枚（最大12枚）") },
+                                modifier = Modifier.fillMaxWidth().height(120.dp)
+                            )
+                            Button(
+                                onClick = {
+                                    val lines = bulkText.lines().map { it.trim() }
+                                        .filter { it.isNotEmpty() }.take(12)
+                                    names = lines + List(12 - lines.size) { "" }
+                                    bulkOpen = false
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("12枚の欄に反映") }
+                            Spacer(Modifier.height(6.dp))
+                        }
+                        Text("入力済み ${names.count { it.isNotBlank() }} / 12", color = muted, fontSize = 12.sp)
+                        LazyColumn(
+                            Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             items(names.size) { i ->
                                 OutlinedTextField(
                                     names[i],
                                     { v -> names = names.toMutableList().also { it[i] = v } },
-                                    label = { Text("カード ${i + 1}") }, singleLine = true,
+                                    label = { Text("${i + 1}枚目") }, singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
@@ -191,8 +270,9 @@ private fun Bunshin(ctx: Context) {
                                 page = "home"
                             },
                             enabled = valid,
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("保存") }
+                            modifier = Modifier.fillMaxWidth().height(56.dp),
+                            shape = RoundedCornerShape(14.dp)
+                        ) { Text("保存", fontSize = 17.sp, fontWeight = FontWeight.Bold) }
                     }
 
                     "choose" -> {
@@ -200,41 +280,66 @@ private fun Bunshin(ctx: Context) {
                         if (decks.isEmpty()) {
                             Text("先にデッキを登録してください", color = muted)
                             Spacer(Modifier.height(10.dp))
-                            Button(onClick = {
-                                deckName = ""; names = List(12) { "" }; editingIndex = -1; page = "register"
-                            }) { Text("デッキ登録") }
+                            Button(onClick = { page = "register" }) { Text("デッキ登録") }
                         }
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(decks) { deck ->
-                                Tile(deck.name, deck.cards.joinToString(" / ")) {
-                                    chosen = deck
-                                    updateBattle {
-                                        BattleState(deckName = deck.name, ownCards = deck.cards)
-                                    }
-                                    revealDraft = emptyList()
-                                    step = 0
-                                    resetInput()
-                                    page = "reveal"
+                                Column(
+                                    Modifier.fillMaxWidth()
+                                        .background(panel, RoundedCornerShape(14.dp))
+                                        .clickable { chooseDeck(deck) }
+                                        .padding(16.dp)
+                                ) {
+                                    Text(deck.name, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                                    Text(
+                                        deck.cards.joinToString(" / "), color = muted, fontSize = 12.sp,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }
                     }
 
                     "reveal" -> {
-                        Top("相手の初期公開カード") { page = "choose" }
-                        Text(
-                            "カード ${step + 1} / 3　（${chosen?.name ?: ""}）",
-                            color = gold, fontWeight = FontWeight.Bold
-                        )
-                        Text("名前ではなくステータスと育ちを入力。コストは自動計算", color = muted)
+                        Top("相手の公開カード") { page = "choose" }
+                        Text("デッキ：${chosen?.name ?: battle.deckName}", color = muted, fontSize = 13.sp)
+                        Spacer(Modifier.height(8.dp))
                         Button(
                             onClick = { startCaptureFlow() },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("画面から公開3枚を読み取る（小窓）") }
-                        Text("対戦前に押して画面共有を許可しておくと、公開画面で小窓のボタン一発で登録できる", color = muted,
-                            style = MaterialTheme.typography.bodySmall)
+                            modifier = Modifier.fillMaxWidth().height(56.dp),
+                            shape = RoundedCornerShape(14.dp)
+                        ) { Text("画面から公開3枚を読み取る", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+                        Text(
+                            "対戦前に押して画面共有を許可 → ゲームの公開画面で小窓のボタンを押すだけ",
+                            color = muted, fontSize = 12.sp
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("手入力", fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.width(10.dp))
+                            (0..2).forEach { i ->
+                                val done = i < revealDraft.size
+                                Box(
+                                    Modifier.size(28.dp)
+                                        .background(
+                                            if (done) gold else panelLight,
+                                            RoundedCornerShape(14.dp)
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        if (done) "✓" else "${i + 1}",
+                                        color = if (done) Color.Black else muted,
+                                        fontWeight = FontWeight.Bold, fontSize = 13.sp
+                                    )
+                                }
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            Spacer(Modifier.weight(1f))
+                            Text("${step + 1}枚目 / 3", color = gold, fontWeight = FontWeight.Bold)
+                        }
                         revealDraft.forEachIndexed { i, c ->
-                            Text("公開${i + 1}　${c.label()}", color = muted)
+                            Text("公開${i + 1}　${c.label()}", color = typeColor(c.type), fontSize = 13.sp)
                         }
                         Spacer(Modifier.height(8.dp))
                         StatInput(
@@ -257,7 +362,7 @@ private fun Bunshin(ctx: Context) {
                                 }
                             }
                         )
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.weight(1f))
                         Button(
                             onClick = {
                                 val newDraft = revealDraft + BattleCard(atk, def, spd, growth)
@@ -267,104 +372,171 @@ private fun Bunshin(ctx: Context) {
                                     val deck = chosen
                                     updateBattle {
                                         BattleState(
-                                            deckName = deck?.name ?: "",
-                                            ownCards = deck?.cards ?: emptyList(),
+                                            deckName = deck?.name ?: battle.deckName,
+                                            ownCards = deck?.cards ?: battle.ownCards,
                                             reveal = newDraft,
                                             active = true
                                         )
                                     }
                                     page = "battle"
-                                    // 権限があればそのまま小窓を出してゲームへ戻れるようにする
                                     if (Settings.canDrawOverlays(ctx)) startOverlay()
                                 } else {
                                     step++
                                 }
                             },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text(if (step == 2) "対戦開始" else "次のカード") }
+                            modifier = Modifier.fillMaxWidth().height(56.dp),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text(
+                                if (step == 2) "対戦開始" else "次のカードへ",
+                                fontSize = 17.sp, fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
 
                     "battle" -> {
                         Top("対戦中") { page = "home" }
-                        Text("自分のデッキ：${battle.deckName}（残り ${battle.ownCards.size - battle.ownUsed.size}枚）", color = muted)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Metric("相手の残りコスト", "${battle.remaining}", Modifier.weight(1f))
-                            Metric("使用済み合計", "${battle.spent}", Modifier.weight(1f))
+                            BigMetric("相手の残りコスト", battle.remaining, gold, Modifier.weight(1f))
+                            BigMetric("公開3枚以外の予算", battle.unseenBudget, Color.White, Modifier.weight(1f))
                         }
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Metric("公開3枚の合計", "${battle.revealTotal}", Modifier.weight(1f))
-                            Metric("公開3枚以外の残り予算", "${battle.unseenBudget}", Modifier.weight(1f))
+                        Spacer(Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TypeChip("攻撃", battle.typeCount("攻撃"), Modifier.weight(1f))
+                            TypeChip("防御", battle.typeCount("防御"), Modifier.weight(1f))
+                            TypeChip("スピード", battle.typeCount("スピード"), Modifier.weight(1f))
+                            TypeChip("バランス", battle.typeCount("バランス"), Modifier.weight(1f))
                         }
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "使用済み ${battle.used.size}枚　攻 ${battle.typeCount("攻撃")} / " +
-                                "防 ${battle.typeCount("防御")} / 速 ${battle.typeCount("スピード")} / " +
-                                "バ ${battle.typeCount("バランス")}",
-                            color = Color.White
-                        )
-                        Text("公開カード（タップで使用登録／もう一度で取消）", color = gold, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(vertical = 8.dp))
+                        Spacer(Modifier.height(10.dp))
+                        Text("公開カード（タップで使用／再タップで取消）", color = muted, fontSize = 12.sp)
                         battle.reveal.forEachIndexed { i, c ->
                             val usedAlready = i in battle.usedReveal
-                            Tile(
-                                "公開${i + 1} ・ ${c.type}" + if (usedAlready) " ・ 使用済み" else "",
-                                "ATK ${c.atk} / DEF ${c.def} / SPD ${c.spd} / +${c.growth} ・ Cost ${c.cost}"
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .background(panel, RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        updateBattle { s ->
+                                            if (i in s.usedReveal) {
+                                                s.copy(used = s.used.filterNot { it.revealIndex == i })
+                                            } else {
+                                                s.copy(used = s.used + UsedEntry(c, i))
+                                            }
+                                        }
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                updateBattle { s ->
-                                    if (i in s.usedReveal) {
-                                        s.copy(used = s.used.filterNot { it.revealIndex == i })
-                                    } else {
-                                        s.copy(used = s.used + UsedEntry(c, i))
+                                Box(
+                                    Modifier.size(width = 6.dp, height = 28.dp)
+                                        .background(typeColor(c.type), RoundedCornerShape(3.dp))
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        "公開${i + 1}　${c.type}　${c.atk}/${c.def}/${c.spd} +${c.growth}",
+                                        color = if (usedAlready) muted else Color.White,
+                                        fontWeight = FontWeight.Bold, fontSize = 15.sp
+                                    )
+                                }
+                                Text(
+                                    if (usedAlready) "使用済み" else "Cost ${c.cost}",
+                                    color = if (usedAlready) muted else gold,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SegmentButton("相手の使用済み ${battle.used.size}", battleTab == 0, Modifier.weight(1f)) {
+                                battleTab = 0
+                            }
+                            SegmentButton(
+                                "自分のデッキ 残り${battle.ownCards.size - battle.ownUsed.size}",
+                                battleTab == 1, Modifier.weight(1f)
+                            ) { battleTab = 1 }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (battleTab == 0) {
+                                if (battle.used.isEmpty()) {
+                                    item { Text("まだ登録がありません", color = muted) }
+                                }
+                                items(battle.used.asReversed()) { entry ->
+                                    Row(
+                                        Modifier.fillMaxWidth()
+                                            .background(panel, RoundedCornerShape(8.dp))
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            Modifier.size(width = 6.dp, height = 22.dp)
+                                                .background(typeColor(entry.card.type), RoundedCornerShape(3.dp))
+                                        )
+                                        Spacer(Modifier.width(10.dp))
+                                        Text(
+                                            (if (entry.revealIndex >= 0) "公開${entry.revealIndex + 1} " else "") +
+                                                "${entry.card.type} ${entry.card.atk}/${entry.card.def}/${entry.card.spd} +${entry.card.growth}",
+                                            modifier = Modifier.weight(1f), fontSize = 14.sp
+                                        )
+                                        Text("Cost ${entry.card.cost}", color = gold, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            } else {
+                                items(battle.ownCards.withIndex().chunked(2)) { pair ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        pair.forEach { (i, name) ->
+                                            val usedAlready = i in battle.ownUsed
+                                            Box(
+                                                Modifier.weight(1f)
+                                                    .background(
+                                                        if (usedAlready) Color(0xFF23262E) else panelLight,
+                                                        RoundedCornerShape(10.dp)
+                                                    )
+                                                    .clickable {
+                                                        updateBattle { s ->
+                                                            s.copy(
+                                                                ownUsed = if (i in s.ownUsed) s.ownUsed - i else s.ownUsed + i
+                                                            )
+                                                        }
+                                                    }
+                                                    .padding(horizontal = 10.dp, vertical = 12.dp)
+                                            ) {
+                                                Text(
+                                                    name + if (usedAlready) " ✓" else "",
+                                                    color = if (usedAlready) muted else Color.White,
+                                                    fontSize = 13.sp, maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                                     }
                                 }
                             }
-                            Spacer(Modifier.height(5.dp))
                         }
-                        LazyColumn(Modifier.weight(1f)) {
-                            items(battle.used.asReversed()) { entry ->
-                                Text(
-                                    (if (entry.revealIndex >= 0) "公開${entry.revealIndex + 1} " else "") + entry.card.label(),
-                                    color = muted, modifier = Modifier.padding(vertical = 4.dp)
-                                )
-                            }
-                            item {
-                                Spacer(Modifier.height(10.dp))
-                                Text("自分のデッキ（タップで使用済み）", color = gold, fontWeight = FontWeight.Bold)
-                            }
-                            items(battle.ownCards.indices.toList()) { i ->
-                                val usedAlready = i in battle.ownUsed
-                                Text(
-                                    battle.ownCards[i] + if (usedAlready) " ・ 使用済み" else "",
-                                    color = if (usedAlready) muted else Color.White,
-                                    modifier = Modifier.fillMaxWidth()
-                                        .clickable {
-                                            updateBattle { s ->
-                                                s.copy(ownUsed = if (i in s.ownUsed) s.ownUsed - i else s.ownUsed + i)
-                                            }
-                                        }
-                                        .padding(vertical = 8.dp)
-                                )
-                            }
-                        }
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            onClick = { startCaptureFlow() },
+                            modifier = Modifier.fillMaxWidth().height(52.dp),
+                            shape = RoundedCornerShape(14.dp)
+                        ) { Text("画面から相手カードを読み取る", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+                        Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
+                            OutlinedButton(
                                 onClick = { resetInput(); addDialog = true },
-                                modifier = Modifier.weight(1f)
-                            ) { Text("使用カード入力") }
+                                modifier = Modifier.weight(1f).height(48.dp),
+                                shape = RoundedCornerShape(12.dp)
+                            ) { Text("手入力") }
                             OutlinedButton(
                                 onClick = { updateBattle { s -> s.copy(used = s.used.dropLast(1)) } },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f).height(48.dp),
+                                shape = RoundedCornerShape(12.dp)
                             ) { Text("1手戻す") }
-                        }
-                        OutlinedButton(onClick = { startCaptureFlow() }, modifier = Modifier.fillMaxWidth()) {
-                            Text("画面読み取りを準備する（小窓＋画面共有許可）")
-                        }
-                        OutlinedButton(onClick = { startOverlay() }, modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                if (Settings.canDrawOverlays(ctx)) "フローティング小窓を表示"
-                                else "フローティング小窓の権限を許可する"
-                            )
+                            OutlinedButton(
+                                onClick = { startOverlay() },
+                                modifier = Modifier.weight(1f).height(48.dp),
+                                shape = RoundedCornerShape(12.dp)
+                            ) { Text("小窓表示") }
                         }
                         TextButton(
                             onClick = {
@@ -430,28 +602,107 @@ private fun StatInput(
     onDelete: () -> Unit,
 ) {
     var growthExpanded by remember { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        StatRow("攻撃", atk, target == 0) { onTarget(0) }
-        StatRow("防御", def, target == 1) { onTarget(1) }
-        StatRow("スピード", spd, target == 2) { onTarget(2) }
+    val values = listOf(atk, def, spd)
+    val labels = listOf("攻撃" to atkColor, "守備" to defColor, "速さ" to spdColor)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            labels.forEachIndexed { i, (label, color) ->
+                val selected = target == i
+                Column(
+                    Modifier.weight(1f)
+                        .background(panel, RoundedCornerShape(14.dp))
+                        .border(
+                            if (selected) 2.dp else 1.dp,
+                            if (selected) color else panelLight,
+                            RoundedCornerShape(14.dp)
+                        )
+                        .clickable { onTarget(i) }
+                        .padding(vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(label, color = color, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        values[i].toString(), fontSize = 30.sp, fontWeight = FontWeight.Black,
+                        color = if (selected) Color.White else muted
+                    )
+                }
+            }
+        }
         Row(
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("育ち", color = muted)
-            // 基本は +3 / +0。+1 / +2 は展開したときだけ出す
-            FilterChip(selected = growth == 3, onClick = { onGrowth(3) }, label = { Text("+3") })
-            FilterChip(selected = growth == 0, onClick = { onGrowth(0) }, label = { Text("+0") })
+            Text("育ち", color = muted, fontSize = 13.sp)
+            listOf(3, 0).forEach { n ->
+                SegmentButton("+$n", growth == n, Modifier.weight(1f)) { onGrowth(n) }
+            }
             if (growthExpanded) {
-                FilterChip(selected = growth == 1, onClick = { onGrowth(1) }, label = { Text("+1") })
-                FilterChip(selected = growth == 2, onClick = { onGrowth(2) }, label = { Text("+2") })
+                listOf(1, 2).forEach { n ->
+                    SegmentButton("+$n", growth == n, Modifier.weight(1f)) { onGrowth(n) }
+                }
             } else {
-                TextButton(onClick = { growthExpanded = true }) { Text("その他") }
+                SegmentButton("その他", false, Modifier.weight(1f)) { growthExpanded = true }
             }
         }
         val preview = BattleCard(atk, def, spd, growth)
-        Text("→ ${preview.type}カード ・ コスト ${preview.cost}", color = gold, fontWeight = FontWeight.Bold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(width = 6.dp, height = 22.dp)
+                    .background(typeColor(preview.type), RoundedCornerShape(3.dp))
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "${preview.type}カード ・ コスト ${preview.cost}",
+                color = typeColor(preview.type), fontWeight = FontWeight.Bold, fontSize = 16.sp
+            )
+        }
         Pad(onDigit, onDelete)
+    }
+}
+
+@Composable
+private fun Pad(number: (Int) -> Unit, delete: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(listOf(1, 2, 3), listOf(4, 5, 6), listOf(7, 8, 9)).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { n ->
+                    PadKey(n.toString(), Modifier.weight(1f)) { number(n) }
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            PadKey("⌫", Modifier.weight(1f)) { delete() }
+            PadKey("0", Modifier.weight(1f)) { number(0) }
+            Spacer(Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun PadKey(label: String, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier.height(54.dp)
+            .background(panelLight, RoundedCornerShape(12.dp))
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun SegmentButton(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier.height(40.dp)
+            .background(if (selected) gold else panelLight, RoundedCornerShape(10.dp))
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label, color = if (selected) Color.Black else Color.White,
+            fontWeight = FontWeight.Bold, fontSize = 14.sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -459,61 +710,32 @@ private fun StatInput(
 private fun Top(title: String, back: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
-            "‹", color = gold, style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.clickable { back() }.padding(end = 12.dp)
+            "‹", color = gold, fontSize = 30.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.clickable { back() }.padding(end = 14.dp)
         )
-        Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold)
     }
     Spacer(Modifier.height(12.dp))
 }
 
 @Composable
-private fun Tile(title: String, sub: String, action: () -> Unit) {
+private fun BigMetric(label: String, value: Int, color: Color, modifier: Modifier) {
     Column(
-        Modifier.fillMaxWidth().background(panel, RoundedCornerShape(14.dp))
-            .clickable { action() }.padding(15.dp)
+        modifier.background(panel, RoundedCornerShape(14.dp)).padding(14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(title, color = Color.White, fontWeight = FontWeight.Bold)
-        Text(sub, color = muted, style = MaterialTheme.typography.bodySmall)
+        Text(label, color = muted, fontSize = 12.sp)
+        Text(value.toString(), color = color, fontSize = 36.sp, fontWeight = FontWeight.Black)
     }
 }
 
 @Composable
-private fun Metric(label: String, value: String, modifier: Modifier) {
-    Column(modifier.background(panel, RoundedCornerShape(12.dp)).padding(12.dp)) {
-        Text(label, color = muted, style = MaterialTheme.typography.labelSmall)
-        Text(value, color = gold, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
-private fun StatRow(label: String, value: Int, selected: Boolean, choose: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth()
-            .background(if (selected) Color(0xFF2A3348) else panel, RoundedCornerShape(8.dp))
-            .clickable { choose() }.padding(12.dp)
+private fun TypeChip(type: String, count: Int, modifier: Modifier) {
+    Column(
+        modifier.background(panel, RoundedCornerShape(10.dp)).padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(label, color = Color.White, modifier = Modifier.weight(1f))
-        Text(value.toString(), color = gold, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
-private fun Pad(number: (Int) -> Unit, delete: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        listOf(listOf(1, 2, 3), listOf(4, 5, 6), listOf(7, 8, 9)).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                row.forEach { n ->
-                    OutlinedButton(onClick = { number(n) }, modifier = Modifier.weight(1f)) {
-                        Text(n.toString())
-                    }
-                }
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            OutlinedButton(onClick = delete, modifier = Modifier.weight(1f)) { Text("⌫") }
-            OutlinedButton(onClick = { number(0) }, modifier = Modifier.weight(1f)) { Text("0") }
-            Spacer(Modifier.weight(1f))
-        }
+        Text(type, color = typeColor(type), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(count.toString(), fontSize = 18.sp, fontWeight = FontWeight.Black)
     }
 }
