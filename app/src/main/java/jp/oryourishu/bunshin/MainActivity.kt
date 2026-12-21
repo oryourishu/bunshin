@@ -182,7 +182,7 @@ private fun Bunshin(ctx: Context) {
                         OutlinedButton(onClick = {
                             if (Settings.canDrawOverlays(ctx)) {
                                 ctx.startService(Intent(ctx, FloatingWindowService::class.java)
-                                    .putExtra("summary", "残り " + (155 - spent) + " / 155 ・ 使用 " + used.size + "枚"))
+                                    .putExtra("summary", "残り " + (155 - spent) + "/155 ・ 使用 " + used.size + "枚\n攻 " + used.count { it.type == "攻撃" } + " / 防 " + used.count { it.type == "防御" } + " / 速 " + used.count { it.type == "スピード" } + " / バ " + used.count { it.type == "バランス" } + "\n公開3枚以外の残り予算 " + (155 - revealTotal - usedOther.sumOf { it.cost })))
                             } else {
                                 ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + ctx.packageName)))
                             }
