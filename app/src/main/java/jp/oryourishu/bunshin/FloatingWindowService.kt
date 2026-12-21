@@ -69,6 +69,9 @@ class FloatingWindowService : Service() {
     private var screenWidth = 0
     private var screenHeight = 0
     private var status: String? = null
+    private var debugRaw: String? = null
+    private var lastCrop: Bitmap? = null
+    private var lastCropTop = 0
     private var pendingCards: List<BattleCard> = emptyList()
     private val recognizer by lazy {
         TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build())
@@ -149,6 +152,8 @@ class FloatingWindowService : Service() {
             setPadding(dp(10), dp(4), dp(10), dp(4))
             minHeight = dp(heightDp)
             minimumHeight = dp(heightDp)
+            minWidth = 0
+            minimumWidth = 0
             setOnClickListener { onClick() }
         }
 
@@ -196,13 +201,19 @@ class FloatingWindowService : Service() {
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(520)
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                when {
+                    inputOpen || ownOpen -> dp(520)
+                    pendingCards.isNotEmpty() || debugRaw != null -> dp(440)
+                    else -> LinearLayout.LayoutParams.WRAP_CONTENT
+                }
             )
             addView(body)
         }
         box.addView(scroll)
 
-        status?.let { body.addView(text(it, 14f, gold)) }
+        status?.let { body.addView(text(it, 15f, gold, bold = true)) }
+        debugRaw?.let { body.addView(text(it, 11f, muted)) }
 
         if (!state.active) {
             if (state.deckName.isEmpty()) {
@@ -607,6 +618,9 @@ class FloatingWindowService : Service() {
             cropHeight = (screenHeight * 0.29).toInt()
         }
         val cropped = Bitmap.createBitmap(bitmap, cropLeft, cropTop, cropWidth, cropHeight)
+        lastCrop = cropped
+        lastCropTop = cropTop
+        debugRaw = null
         saveDebugCrop(cropped)
         val scaled = Bitmap.createScaledBitmap(cropped, cropWidth * 2, cropHeight * 2, true)
         runOcr(scaled, cropLeft, cropTop, state, attempt = 0, rawSoFar = "", scale = 2)
@@ -665,10 +679,13 @@ class FloatingWindowService : Service() {
                         enhance(image), image.width * 3 / 2, image.height * 3 / 2, true
                     )
                     runOcr(bigger, cropLeft, cropTop, state, 2, raw, scale * 3 / 2)
+                } else if (!state.active) {
+                    // 公開画面：カード1枚ずつ切り取って拡大OCR
+                    runColumnOcr(0, mutableListOf(), raw)
                 } else {
                     pendingCards = cards
-                    status = "読み取れませんでした。切り取り画像をギャラリーの Pictures/Bunshin に保存したので、" +
-                        "それと下のOCR生テキストを送ってください。\nOCR: $raw"
+                    status = "読み取れませんでした"
+                    debugRaw = "切り取り画像は Pictures/Bunshin に保存済み。OCR: $raw"
                     render()
                 }
             }
@@ -718,6 +735,72 @@ class FloatingWindowService : Service() {
         } catch (_: Exception) {
             // 保存できなくても読み取り自体は続ける
         }
+    }
+
+
+    /** 公開画面用：相手3枚を1枚ずつ切り取り、3倍拡大して順にOCRする。 */
+    private fun runColumnOcr(index: Int, acc: MutableList<BattleCard?>, rawSoFar: String) {
+        val crop = lastCrop
+        if (crop == null || index >= 3) {
+            val cards = acc.filterNotNull()
+            pendingCards = cards
+            if (cards.size == 3) {
+                status = null
+                debugRaw = null
+            } else {
+                status = "読み取れませんでした（${cards.size}/3枚）"
+                debugRaw = "切り取り画像は Pictures/Bunshin に保存済み。OCR: " + rawSoFar.take(500)
+            }
+            render()
+            return
+        }
+        // カード列の範囲（画面幅比）と、crop内での縦範囲
+        val xRanges = listOf(0.09 to 0.375, 0.375 to 0.635, 0.635 to 0.905)
+        val (x0, x1) = xRanges[index]
+        val left = (screenWidth * x0).toInt()
+        val width = (screenWidth * (x1 - x0)).toInt()
+        val topInCrop = ((screenHeight * 0.455).toInt() - lastCropTop).coerceAtLeast(0)
+        val heightInCrop = ((screenHeight * 0.20).toInt())
+            .coerceAtMost(crop.height - topInCrop)
+        val column = Bitmap.createBitmap(crop, left, topInCrop, width, heightInCrop)
+        val scaled = Bitmap.createScaledBitmap(column, width * 3, heightInCrop * 3, true)
+        val columnTop = lastCropTop + topInCrop
+        recognizer.process(InputImage.fromBitmap(enhance(scaled), 0))
+            .addOnSuccessListener { result ->
+                val lines = mutableListOf<OcrLine>()
+                result.textBlocks.forEach { block ->
+                    block.lines.forEach { line ->
+                        line.boundingBox?.let { box ->
+                            lines.add(
+                                OcrLine(
+                                    line.text,
+                                    left + box.left / 3, columnTop + box.top / 3,
+                                    left + box.right / 3, columnTop + box.bottom / 3
+                                )
+                            )
+                        }
+                        line.elements.forEach { element ->
+                            element.boundingBox?.let { box ->
+                                lines.add(
+                                    OcrLine(
+                                        element.text,
+                                        left + box.left / 3, columnTop + box.top / 3,
+                                        left + box.right / 3, columnTop + box.bottom / 3
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+                acc.add(ScreenParser.parseSingleCard(lines, screenWidth, screenHeight))
+                val raw = rawSoFar + " / 列${index + 1}: " +
+                    lines.joinToString(" | ") { it.text }
+                runColumnOcr(index + 1, acc, raw)
+            }
+            .addOnFailureListener {
+                acc.add(null)
+                runColumnOcr(index + 1, acc, rawSoFar)
+            }
     }
 
     private fun attachDrag(handle: View) {

@@ -156,6 +156,33 @@ object ScreenParser {
         return if (byNumber.size > byLabel.size) byNumber else byLabel
     }
 
+    /** カード1枚分だけ切り取ったOCR結果から読む（公開画面の列別読み取り用）。 */
+    fun parseSingleCard(lines: List<OcrLine>, width: Int, height: Int): BattleCard? {
+        val found = stats(lines)
+        val picked = (0..2).mapNotNull { kind ->
+            found.filter { it.kind == kind }.maxByOrNull { it.line.centerY }
+        }
+        val centerX = if (found.isEmpty()) width / 2.0
+        else found.map { it.line.centerX }.average() + width * 0.05
+        val growth = growths(lines)
+            .filter { it.line.centerY < height * 0.56 }
+            .minByOrNull { kotlin.math.abs(it.line.centerX - centerX) }
+            ?.value ?: 0
+        cardFrom(picked, growth)?.let { return it }
+        // 数字だけの行を下から3行
+        val tokens = numericTokens(
+            lines, width, height,
+            xRange = 0..width,
+            yRange = (height * 0.50).toInt()..height
+        )
+        val rows = tokens
+            .distinctBy { it.second.centerY / 14 }
+            .sortedBy { it.second.centerY }
+            .takeLast(3)
+        if (rows.size < 3) return null
+        return BattleCard(rows[0].first, rows[1].first, rows[2].first, growth)
+    }
+
     /** 対戦画面から相手の出した1枚を読む。読めなければ null。 */
     fun parseBattle(lines: List<OcrLine>, width: Int, height: Int): BattleCard? {
         val inArea = stats(lines).filter {
