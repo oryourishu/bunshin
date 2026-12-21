@@ -55,6 +55,7 @@ private fun Bunshin(ctx: Context) {
     var chosen by remember { mutableStateOf<Deck?>(null) }
     var reveal by remember { mutableStateOf(List(3) { BattleCard(0, 0, 0, 3) }) }
     var used by remember { mutableStateOf(listOf<BattleCard>()) }
+    var usedOther by remember { mutableStateOf(listOf<BattleCard>()) }
     var usedReveal by remember { mutableStateOf(setOf<Int>()) }
     var a by remember { mutableIntStateOf(0) }
     var d by remember { mutableIntStateOf(0) }
@@ -121,7 +122,7 @@ private fun Bunshin(ctx: Context) {
                         decks.forEach { deck ->
                             Tile(deck.name, "12枚登録済み") {
                                 chosen = deck; reveal = List(3) { BattleCard(0, 0, 0, 3) }
-                                used = emptyList(); usedReveal = emptySet(); step = 0; page = "reveal"
+                                used = emptyList(); usedOther = emptyList(); usedReveal = emptySet(); step = 0; page = "reveal"
                             }
                             Spacer(Modifier.height(8.dp))
                         }
@@ -160,7 +161,7 @@ private fun Bunshin(ctx: Context) {
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Metric("初期公開3枚の合計", revealTotal.toString(), Modifier.weight(1f))
-                            Metric("公開3枚以外の予算", (155 - revealTotal).toString(), Modifier.weight(1f))
+                            Metric("公開3枚以外の残り予算", (155 - revealTotal - usedOther.sumOf { it.cost }).toString(), Modifier.weight(1f))
                         }
                         Text("公開カード（タップで使用登録）", color = gold, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 8.dp))
                         reveal.forEachIndexed { i, c ->
@@ -205,7 +206,7 @@ private fun Bunshin(ctx: Context) {
                     } }, { when (target) { "a" -> a /= 10; "d" -> d /= 10; else -> s /= 10 } })
                 }
             },
-            confirmButton = { TextButton(onClick = { used = used + BattleCard(a, d, s, g); a = 0; d = 0; s = 0; g = 3; addDialog = false }) { Text("追加") } },
+            confirmButton = { TextButton(onClick = { used = used + BattleCard(a, d, s, g); usedOther = usedOther + BattleCard(a, d, s, g); a = 0; d = 0; s = 0; g = 3; addDialog = false }) { Text("追加") } },
             dismissButton = { TextButton(onClick = { addDialog = false }) { Text("閉じる") } })
     }
 }
